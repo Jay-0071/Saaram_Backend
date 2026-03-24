@@ -1,112 +1,135 @@
+"""
+Data Collection Script for SAARAM
+Captures hand skeleton images for training the sign language CNN model.
+Uses MediaPipe for hand detection and draws skeleton on white background.
+"""
 import cv2
-from cvzone.HandTrackingModule import HandDetector
 import numpy as np
-import os as oss
+import os
 import traceback
+import argparse
+
+import mediapipe_compat
+mp_hands = mediapipe_compat.hands
+
+from utils import get_bbox, draw_hand_skeleton
+
+# ─── Configuration ───
+DATASET_DIR = os.path.join(os.path.dirname(__file__), "train", "dataset_new")
+IMG_SIZE = 400
+OFFSET = 15
+SAMPLES_PER_LETTER = 180  # How many samples to auto-collect
+
+# ─── Hand Detectors ───
+hd = mp_hands.Hands(static_image_mode=False, max_num_hands=1,
+                    min_detection_confidence=0.5, min_tracking_confidence=0.5)
+hd2 = mp_hands.Hands(static_image_mode=False, max_num_hands=1,
+                     min_detection_confidence=0.5, min_tracking_confidence=0.5)
 
 
-
-capture = cv2.VideoCapture(0)
-hd = HandDetector(maxHands=1)
-hd2 = HandDetector(maxHands=1)
-
-count = len(oss.listdir("D:\\sign2text_dataset_3.0\\AtoZ_3.0\\A\\"))
-c_dir = 'A'
-
-offset = 15
-step = 1
-flag=False
-suv=0
-
-white=np.ones((400,400),np.uint8)*255
-cv2.imwrite("C:\\Users\\devansh raval\\PycharmProjects\\pythonProject\\white.jpg",white)
+def get_bbox(landmarks, img_w, img_h):
+    x_min, y_min = img_w, img_h
+    x_max, y_max = 0, 0
+    for lm in landmarks:
+        x, y = int(lm.x * img_w), int(lm.y * img_h)
+        if x < x_min: x_min = x
+        if x > x_max: x_max = x
+        if y < y_min: y_min = y
+        if y > y_max: y_max = y
+    return x_min, y_min, x_max - x_min, y_max - y_min
 
 
-while True:
-    try:
-        _, frame = capture.read()
-        frame = cv2.flip(frame, 1)
-        hands= hd.findHands(frame, draw=False, flipType=True)
-        white = cv2.imread("C:\\Users\\devansh raval\\PycharmProjects\\pythonProject\\white.jpg")
+def main():
+    c_dir = 'A'
+    save_dir = os.path.join(DATASET_DIR, c_dir)
+    os.makedirs(save_dir, exist_ok=True)
+    count = len(os.listdir(save_dir))
 
-        if hands:
-            hand = hands[0]
-            x, y, w, h = hand['bbox']
-            image =np.array( frame[y - offset:y + h + offset, x - offset:x + w + offset])
+    flag = False
+    suv = 0
+    step = 1
 
-            handz,imz = hd2.findHands(image, draw=True, flipType=True)
-            if handz:
-                hand = handz[0]
-                pts = hand['lmList']
-                # x1,y1,w1,h1=hand['bbox']
-                os=((400-w)//2)-15
-                os1=((400-h)//2)-15
-                for t in range(0,4,1):
-                    cv2.line(white,(pts[t][0]+os,pts[t][1]+os1),(pts[t+1][0]+os,pts[t+1][1]+os1),(0,255,0),3)
-                for t in range(5,8,1):
-                    cv2.line(white,(pts[t][0]+os,pts[t][1]+os1),(pts[t+1][0]+os,pts[t+1][1]+os1),(0,255,0),3)
-                for t in range(9,12,1):
-                    cv2.line(white,(pts[t][0]+os,pts[t][1]+os1),(pts[t+1][0]+os,pts[t+1][1]+os1),(0,255,0),3)
-                for t in range(13,16,1):
-                    cv2.line(white,(pts[t][0]+os,pts[t][1]+os1),(pts[t+1][0]+os,pts[t+1][1]+os1),(0,255,0),3)
-                for t in range(17,20,1):
-                    cv2.line(white,(pts[t][0]+os,pts[t][1]+os1),(pts[t+1][0]+os,pts[t+1][1]+os1),(0,255,0),3)
-                cv2.line(white, (pts[5][0]+os, pts[5][1]+os1), (pts[9][0]+os, pts[9][1]+os1), (0, 255, 0), 3)
-                cv2.line(white, (pts[9][0]+os, pts[9][1]+os1), (pts[13][0]+os, pts[13][1]+os1), (0, 255, 0), 3)
-                cv2.line(white, (pts[13][0]+os, pts[13][1]+os1), (pts[17][0]+os, pts[17][1]+os1), (0, 255, 0), 3)
-                cv2.line(white, (pts[0][0]+os, pts[0][1]+os1), (pts[5][0]+os, pts[5][1]+os1), (0, 255, 0), 3)
-                cv2.line(white, (pts[0][0]+os, pts[0][1]+os1), (pts[17][0]+os, pts[17][1]+os1), (0, 255, 0), 3)
+    capture = cv2.VideoCapture(0)
+    print(f"Dataset directory: {DATASET_DIR}")
+    print("Controls: N = next letter | A = toggle auto-capture | ESC = quit")
 
-                skeleton0=np.array(white)
-                zz=np.array(white)
-                for i in range(21):
-                    cv2.circle(white,(pts[i][0]+os,pts[i][1]+os1),2,(0 , 0 , 255),1)
+    while True:
+        try:
+            _, frame = capture.read()
+            if frame is None:
+                continue
+            frame = cv2.flip(frame, 1)
+            h_f, w_f, _ = frame.shape
+            img_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
-                skeleton1=np.array(white)
+            results = hd.process(img_rgb)
+            skeleton = None
 
-                cv2.imshow("1",skeleton1)
+            if results.multi_hand_landmarks:
+                hand_lms = results.multi_hand_landmarks[0]
+                x, y, w, h = get_bbox(hand_lms.landmark, w_f, h_f)
 
-        frame = cv2.putText(frame, "dir=" + str(c_dir) + "  count=" + str(count), (50,50),
-                            cv2.FONT_HERSHEY_SIMPLEX,
-                            1, (255, 0, 0), 1, cv2.LINE_AA)
-        cv2.imshow("frame", frame)
-        interrupt = cv2.waitKey(1)
-        if interrupt & 0xFF == 27:
-            # esc key
-            break
+                y1 = max(0, y - OFFSET); y2 = min(h_f, y + h + OFFSET)
+                x1 = max(0, x - OFFSET); x2 = min(w_f, x + w + OFFSET)
+                crop = frame[y1:y2, x1:x2]
+
+                if crop.size > 0:
+                    crop_rgb = cv2.cvtColor(crop, cv2.COLOR_BGR2RGB)
+                    hc, wc, _ = crop_rgb.shape
+                    res_c = hd2.process(crop_rgb)
+
+                    if res_c.multi_hand_landmarks:
+                        lms = res_c.multi_hand_landmarks[0]
+                        ox = ((IMG_SIZE - w) // 2) - 15
+                        oy = ((IMG_SIZE - h) // 2) - 15
+
+                        white = draw_hand_skeleton(
+                            lms.landmark, wc, hc,
+                            canvas_size=IMG_SIZE, offset_x=ox, offset_y=oy)
+
+                        skeleton = np.array(white)
+                        cv2.imshow("Skeleton", skeleton)
+
+            frame = cv2.putText(frame, f"Letter={c_dir}  Count={count}  Auto={'ON' if flag else 'OFF'}",
+                                (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 0.8, (0, 255, 0), 2)
+            cv2.imshow("Camera", frame)
+
+            key = cv2.waitKey(1) & 0xFF
+            if key == 27:  # ESC
+                break
+
+            if key == ord('n'):
+                c_dir = chr(ord(c_dir) + 1)
+                if ord(c_dir) > ord('Z'):
+                    c_dir = 'A'
+                save_dir = os.path.join(DATASET_DIR, c_dir)
+                os.makedirs(save_dir, exist_ok=True)
+                count = len(os.listdir(save_dir))
+                flag = False
+                print(f"Switched to letter: {c_dir}")
+
+            if key == ord('a'):
+                flag = not flag
+                suv = 0
+                print(f"Auto-capture: {'ON' if flag else 'OFF'}")
+
+            if flag and skeleton is not None:
+                if suv >= SAMPLES_PER_LETTER:
+                    flag = False
+                    print(f"Finished collecting {SAMPLES_PER_LETTER} samples for '{c_dir}'")
+                if step % 3 == 0:
+                    filepath = os.path.join(save_dir, f"{count}.jpg")
+                    cv2.imwrite(filepath, skeleton)
+                    count += 1
+                    suv += 1
+                step += 1
+
+        except Exception:
+            print(traceback.format_exc())
+
+    capture.release()
+    cv2.destroyAllWindows()
 
 
-        if interrupt & 0xFF == ord('n'):
-            c_dir = chr(ord(c_dir)+1)
-            if ord(c_dir)==ord('Z')+1:
-                c_dir='A'
-            flag = False
-            count = len(oss.listdir("D:\\sign2text_dataset_3.0\\AtoZ_3.0\\" + (c_dir) + "\\"))
-
-        if interrupt & 0xFF == ord('a'):
-            if flag:
-                flag=False
-            else:
-                suv=0
-                flag=True
-
-        print("=====",flag)
-        if flag==True:
-
-            if suv==180:
-                flag=False
-            if step%3==0:
-                cv2.imwrite("D:\\sign2text_dataset_3.0\\AtoZ_3.1\\" + (c_dir) + "\\" + str(count) + ".jpg",
-                            skeleton1)
-
-                count += 1
-                suv += 1
-            step+=1
-
-
-
-    except Exception:
-        print("==",traceback.format_exc() )
-
-capture.release()
-cv2.destroyAllWindows()
+if __name__ == "__main__":
+    main()

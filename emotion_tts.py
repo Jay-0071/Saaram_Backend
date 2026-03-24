@@ -8,6 +8,13 @@ import time
 import pygame
 from elevenlabs.client import ElevenLabs
 
+# Load API key from .env file (keeps it out of source control)
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass  # python-dotenv not installed, use os.environ directly
+
 # Initialize pygame mixer
 try:
     if not pygame.mixer.get_init():
@@ -15,9 +22,13 @@ try:
 except:
     pass
 
-# The user's ElevenLabs API Key
-API_KEY = "sk_553051f12983328359ebc2671d64acf5735dd2c089573c67"
-client = ElevenLabs(api_key=API_KEY)
+# Load API key from environment (set in .env file)
+API_KEY = os.environ.get("ELEVENLABS_API_KEY")
+if API_KEY:
+    client = ElevenLabs(api_key=API_KEY)
+else:
+    print("Warning: ELEVENLABS_API_KEY not set. Will use gTTS fallback.")
+    client = None
 
 # Map emotions to standard ElevenLabs Free Voice IDs to change the character/tone
 VOICE_IDS = {
@@ -35,6 +46,9 @@ def speak(text, emotion="Neutral"):
         return
 
     try:
+        if not client:
+            raise RuntimeError("ElevenLabs API key not configured")
+
         # Select the pre-mapped emotional voice
         voice_id = VOICE_IDS.get(emotion, VOICE_IDS["Neutral"])
         

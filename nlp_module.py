@@ -1,10 +1,74 @@
 """
 NLP Module for SAARAM
 Corrects signed letter sequences into meaningful sentences.
-Uses a priority dictionary for common corrections + pyspellchecker as fallback.
+Uses Google Gemini AI for intelligent correction, with pyspellchecker as fallback.
 """
+import os
 from spellchecker import SpellChecker
 
+# ─── Gemini AI Setup ───
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+except ImportError:
+    pass
+
+_gemini_model = None
+_GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY")
+if _GEMINI_API_KEY:
+    try:
+        import google.generativeai as genai
+        genai.configure(api_key=_GEMINI_API_KEY)
+        _gemini_model = genai.GenerativeModel("gemini-2.0-flash")
+        print("✅ Gemini NLP engine loaded (gemini-2.0-flash)")
+    except Exception as e:
+        print(f"Warning: Could not initialize Gemini: {e}")
+        print("Falling back to spell-checker NLP.")
+else:
+    print("ℹ️  GEMINI_API_KEY not set. Using spell-checker NLP fallback.")
+
+# ─── Gemini-powered correction ───
+_GEMINI_SYSTEM_PROMPT = """You are correcting text produced by a sign language recognition system.
+The input is a sequence of letters signed one-by-one (A-Z), possibly with spaces as word breaks.
+The letters may have errors because hand signs can be confused by the CNN.
+
+Your job:
+1. Reconstruct the most likely intended English sentence from the noisy letter sequence.
+2. Fix spelling errors, add proper grammar, and make it a natural sentence.
+3. Capitalize properly and add punctuation.
+4. ONLY output the corrected sentence. No explanations, no quotes, no extra text.
+
+Examples:
+Input: "HELO HW R U" → Output: "Hello, how are you?"
+Input: "I M HNGRY" → Output: "I am hungry."
+Input: "THNK YU" → Output: "Thank you."
+Input: "GD MRNG" → Output: "Good morning."
+Input: "WATERPLZ" → Output: "Water please."
+"""
+
+
+def _correct_with_gemini(text):
+    """Use Gemini AI to intelligently correct sign language letter sequences."""
+    if not _gemini_model:
+        return None
+    try:
+        response = _gemini_model.generate_content(
+            f"{_GEMINI_SYSTEM_PROMPT}\n\nInput: \"{text}\"\nOutput:",
+            generation_config={"max_output_tokens": 200, "temperature": 0.2}
+        )
+        result = response.text.strip()
+        # Clean up any quotes the model might add
+        if result.startswith('"') and result.endswith('"'):
+            result = result[1:-1]
+        if result.startswith("'") and result.endswith("'"):
+            result = result[1:-1]
+        return result
+    except Exception as e:
+        print(f"Gemini NLP error: {e}")
+        return None
+
+
+# ─── Fallback: Spell-checker based correction ───
 spell = SpellChecker()
 
 # Priority corrections: common misspellings from sign language letter-by-letter input
@@ -15,7 +79,6 @@ PRIORITY_CORRECTIONS = {
     'hllo':   'hello',
     'hell':   'hello',
     'helllo': 'hello',
-    'helo':   'hello',
     'hi':     'hi',
     'hii':    'hi',
     'by':     'bye',
@@ -124,7 +187,7 @@ PRIORITY_CORRECTIONS = {
     'nt':     'not',
     'dnt':    "don't",
     'cnt':    "can't",
-    'wnt':    "won't",
+    'wont':   "won't",
     
     # Names / misc
     'nam':    'name',
@@ -168,15 +231,8 @@ def _correct_word(word):
     return w
 
 
-def nlp_process(text):
-    """Correct signed letter sequences into a proper sentence.
-    
-    Example: "HELO HOW AR YU" → "Hello how are you."
-    """
-    text = text.strip().lower()
-    if not text:
-        return ""
-
+def _correct_with_spellchecker(text):
+    """Fallback: correct using priority dictionary + pyspellchecker."""
     words = text.split()
     corrected = [_correct_word(w) for w in words if w]
 
@@ -196,3 +252,23 @@ def nlp_process(text):
         result += '.'
 
     return result
+
+
+def nlp_process(text):
+    """Correct signed letter sequences into a proper sentence.
+    
+    Uses Gemini AI if available, falls back to spell-checker.
+    
+    Example: "HELO HOW AR YU" → "Hello, how are you?"
+    """
+    text = text.strip().lower()
+    if not text:
+        return ""
+
+    # Try Gemini first (much smarter sentence reconstruction)
+    gemini_result = _correct_with_gemini(text)
+    if gemini_result:
+        return gemini_result
+
+    # Fallback to spell-checker
+    return _correct_with_spellchecker(text)

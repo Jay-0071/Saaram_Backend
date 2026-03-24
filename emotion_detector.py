@@ -1,18 +1,16 @@
 """
 Emotion Detector Module
-Detects facial emotion from a video frame using MediaPipe Face Detection + CNN.
+Detects facial emotion from a video frame using Face Detection + CNN.
+Improved: histogram equalization, face padding, confidence filtering.
 """
 import cv2
 import numpy as np
 import tensorflow as tf
 import mediapipe as mp
 
-# Setup MediaPipe Face Detection
-try:
-    import mediapipe.python.solutions as mp_solutions
-    mp_face = mp_solutions.face_detection
-except ImportError:
-    mp_face = mp.solutions.face_detection
+# Setup Face Detection
+import mediapipe_compat
+mp_face = mediapipe_compat.face_detection
 
 
 class EmotionDetector:
@@ -20,8 +18,9 @@ class EmotionDetector:
 
     EMOTION_LABELS = ['Angry', 'Disgust', 'Fear', 'Happy', 'Neutral', 'Sad', 'Surprise']
     IMG_SIZE = 48  # FER2013 standard input size
+    EMOTION_CONFIDENCE_THRESHOLD = 0.35  # Minimum confidence to accept a prediction
 
-    def __init__(self, model_path="emotion_model.h5", detection_confidence=0.5, skip_frames=3):
+    def __init__(self, model_path="emotion_model.h5", detection_confidence=0.5, skip_frames=5):
         """
         Args:
             model_path: Path to the trained emotion classification model.
@@ -38,7 +37,7 @@ class EmotionDetector:
             print("Emotion detection will be disabled. Train with: python train/train_emotion_model.py")
             self.model_loaded = False
 
-        # Initialize MediaPipe Face Detection
+        # Initialize Face Detection
         self.face_detector = mp_face.FaceDetection(
             model_selection=0,  # 0 = short-range (< 2m), best for webcam
             min_detection_confidence=detection_confidence
@@ -49,14 +48,35 @@ class EmotionDetector:
 
         # Cache last result for skipped frames
         self._last_emotion = "Neutral"
+        self._last_confidence = 0.0
         self._last_bbox = None
+
+        # CLAHE for histogram equalization (improves contrast in dark/bright conditions)
+        self._clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+
+    def _preprocess_face(self, face_bgr):
+        """
+        Enhanced preprocessing pipeline for the emotion CNN.
+        1. Convert to grayscale
+        2. Apply CLAHE (Adaptive Histogram Equalization) for better contrast
+        3. Resize to 48x48
+        4. Normalize to [0, 1]
+        """
+        face_gray = cv2.cvtColor(face_bgr, cv2.COLOR_BGR2GRAY)
+
+        # CLAHE dramatically improves accuracy in varied lighting
+        face_eq = self._clahe.apply(face_gray)
+
+        face_resized = cv2.resize(face_eq, (self.IMG_SIZE, self.IMG_SIZE))
+        face_input = face_resized.reshape(1, self.IMG_SIZE, self.IMG_SIZE, 1) / 255.0
+        return face_input
 
     def detect(self, frame_rgb, frame_bgr):
         """
         Detect face and classify emotion.
 
         Args:
-            frame_rgb: The video frame in RGB format (for MediaPipe).
+            frame_rgb: The video frame in RGB format (for face detection).
             frame_bgr: The video frame in BGR format (for grayscale conversion).
 
         Returns:
@@ -78,15 +98,18 @@ class EmotionDetector:
             self._last_bbox = None
             return self._last_emotion, None
 
-        # Use the first detected face
+        # Use the first detected face (largest, closest to camera)
         detection = results.detections[0]
         bbox = detection.location_data.relative_bounding_box
 
         # Convert relative coordinates to pixel coordinates
-        x = max(0, int(bbox.xmin * w_frame))
-        y = max(0, int(bbox.ymin * h_frame))
-        w = int(bbox.width * w_frame)
-        h = int(bbox.height * h_frame)
+        # Add 20% padding around the face for better emotion recognition
+        pad_x = bbox.width * 0.2
+        pad_y = bbox.height * 0.2
+        x = max(0, int((bbox.xmin - pad_x) * w_frame))
+        y = max(0, int((bbox.ymin - pad_y) * h_frame))
+        w = int((bbox.width + 2 * pad_x) * w_frame)
+        h = int((bbox.height + 2 * pad_y) * h_frame)
 
         # Clamp to frame bounds
         x2 = min(w_frame, x + w)
@@ -97,22 +120,29 @@ class EmotionDetector:
         if face_crop.size == 0:
             return self._last_emotion, None
 
-        # Preprocess for emotion model: grayscale, resize to 48x48, normalize
-        face_gray = cv2.cvtColor(face_crop, cv2.COLOR_BGR2GRAY)
-        face_resized = cv2.resize(face_gray, (self.IMG_SIZE, self.IMG_SIZE))
-        face_input = face_resized.reshape(1, self.IMG_SIZE, self.IMG_SIZE, 1) / 255.0
+        # Enhanced preprocessing
+        face_input = self._preprocess_face(face_crop)
 
         # Predict emotion
         prediction = self.model.predict(face_input, verbose=0)
+        confidence = float(np.max(prediction))
         emotion_idx = np.argmax(prediction)
-        emotion_label = self.EMOTION_LABELS[emotion_idx]
 
-        # Cache results
-        self._last_emotion = emotion_label
-        self._last_bbox = (x, y, w, h)
+        # Only update if confidence exceeds threshold
+        if confidence >= self.EMOTION_CONFIDENCE_THRESHOLD:
+            emotion_label = self.EMOTION_LABELS[emotion_idx]
+            self._last_emotion = emotion_label
+            self._last_confidence = confidence
 
-        return emotion_label, (x, y, w, h)
+        # Report bbox without the padding (for clean face rectangle drawing)
+        actual_x = max(0, int(bbox.xmin * w_frame))
+        actual_y = max(0, int(bbox.ymin * h_frame))
+        actual_w = int(bbox.width * w_frame)
+        actual_h = int(bbox.height * h_frame)
+        self._last_bbox = (actual_x, actual_y, actual_w, actual_h)
+
+        return self._last_emotion, self._last_bbox
 
     def release(self):
-        """Release MediaPipe resources."""
+        """Release resources."""
         self.face_detector.close()

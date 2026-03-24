@@ -9,38 +9,125 @@ SAARAM is an advanced real-time computer vision application designed to interpre
 
 By bridging the communication gap, SAARAM provides an accessibility tool that not only translates signs into spoken words but also infers the emotional context of the speaker, adjusting the Text-to-Speech (TTS) engine's tone accordingly.
 
+## 🏗️ Architecture
+
+```mermaid
+graph LR
+    A[📷 Webcam] --> B[MediaPipe Hands]
+    A --> C[Face Detection]
+    B --> D[CNN A-Z Classifier]
+    C --> E[Emotion CNN]
+    D --> F[NLP Correction]
+    F --> G[🔊 TTS / Translation]
+    E --> G
+```
+
 ## ✨ Key Features
-- **🤲 Real-Time Sign Recognition**: Uses Mediapipe for robust hand tracking and a custom Convolutional Neural Network (CNN) trained on thousands of sign images to detect alphabets (A-Z).
-- **😊 Emotion Detection**: Utilizes a secondary CNN trained on the FER2013 dataset to identify 7 core facial expressions (Happy, Sad, Angry, Neutral, Surprise, Disgust, Fear).
-- **📝 Intelligent NLP Module**: Implements `pyspellchecker` with a priority dictionary to correct signed abbreviations (e.g., `THNK YU` → `Thank you`, `HI` → `Hi`) into grammatically correct sentences.
-- **🗣️ Emotion-Aware TTS**: The system reads the generated sentences aloud using `pyttsx3`, automatically modifying the volume and speaking rate based on the detected emotion.
-- **💻 Modern GUI**: A beautifully designed, dark-themed interface built using `CustomTkinter`, featuring live dual-ROI tracking, real-time hand skeleton visualization, and interactive controls.
+- **🤲 Real-Time Sign Recognition**: Uses MediaPipe for robust hand tracking and a custom CNN trained on thousands of sign images to detect alphabets (A-Z).
+- **🎯 Confidence Threshold**: Only accepts predictions above 70% confidence, eliminating false detections and jitter.
+- **😊 Emotion Detection**: Uses a CNN trained on FER2013 to identify 7 facial expressions (Happy, Sad, Angry, Neutral, Surprise, Disgust, Fear) with temporal smoothing.
+- **🔒 Proximity Filtering**: Only detects the closest face to the camera, ignoring people in the background.
+- **📝 Intelligent NLP Module**: Corrects signed abbreviations (e.g., `THNK YU` → `Thank you`) using `pyspellchecker` with a priority dictionary.
+- **🗣️ Emotion-Aware TTS**: Reads sentences using ElevenLabs AI voices that match the detected emotion. Falls back to Google TTS.
+- **🌐 Multi-Language Translation**: Translate & speak in 12 languages including Malayalam, Hindi, Tamil, Telugu, Bengali, Spanish, and more.
+- **📊 FPS Counter**: Real-time performance monitoring displayed on the camera feed.
+- **📋 Copy to Clipboard**: One-click copy of recognized text.
+- **💻 Modern Dark GUI**: Built with `CustomTkinter`, featuring live camera feed, hand skeleton visualization, confidence meter, and interactive controls.
 
 ## 🛠️ Technology Stack
-- **Python**: Core programming language.
-- **TensorFlow / Keras**: Used for training and deploying both the Sign Language (26 classes) and Emotion Detection (7 classes) CNN models.
-- **OpenCV**: For real-time webcam video capture, frame manipulation, and image processing.
-- **MediaPipe**: For high-accuracy real-time hand skeleton extraction and face bounding box detection.
-- **CustomTkinter & Pillow**: For crafting the modern, responsive Graphical User Interface.
-- **PySpellChecker**: For Natural Language Processing and intelligent auto-correction of signs.
-- **PyTTSx3**: For offline, emotion-modulated Text-to-Speech synthesis.
+- **Python 3.11** with MediaPipe compatibility shim
+- **TensorFlow / Keras** — Sign Language CNN (26 classes) + Emotion CNN (7 classes)
+- **OpenCV** — Real-time webcam capture and image processing
+- **MediaPipe Tasks API** — Hand skeleton extraction (via compatibility layer)
+- **CustomTkinter & Pillow** — Modern dark-themed GUI
+- **PySpellChecker** — NLP auto-correction for signed letters
+- **ElevenLabs + gTTS** — Emotion-aware and multi-language TTS
+- **deep_translator** — Google Translate for 12+ languages
+
+## 📦 Setup & Installation
+
+### 1. Clone the repository
+```bash
+git clone <repository-url>
+cd saaram
+```
+
+### 2. Create a virtual environment
+```bash
+python -m venv venv
+```
+
+### 3. Activate the virtual environment
+```bash
+# Windows
+.\venv\Scripts\activate
+
+# macOS / Linux
+source venv/bin/activate
+```
+
+### 4. Install dependencies
+```bash
+pip install -r requirements.txt
+```
+
+### 5. Download the FER2013 dataset (for emotion model training)
+Download from [Kaggle — FER2013](https://www.kaggle.com/datasets/msambare/fer2013) and extract it into the `Fer2013/` directory.
+
+### 6. Configure API keys (optional)
+Create a `.env` file in the project root:
+```bash
+ELEVENLABS_API_KEY=your_api_key_here
+```
+> If no ElevenLabs key is provided, the app automatically falls back to Google TTS.
 
 ## 🚀 How to Run
-1. Ensure you have Python installed and activate the virtual environment:
-   ```bash
-   .\venv\Scripts\activate
-   ```
-2. Run the graphical application:
-   ```bash
-   python app_gui.py
-   ```
+```bash
+# After activating the virtual environment:
+python app_gui.py
+```
+Or use the batch file (Windows):
+```bash
+run_full_app.bat
+```
 
-## 🎮 Interacting with SAARAM
-- **Sign Letters**: Hold your hand in the camera frame to spell out words (e.g., H-E-L-O). Wait a brief moment on each letter for it to register.
-- **Space**: Press the `Space` button (or Spacebar on your keyboard) to add a gap between words.
-- **NLP Fix**: Press the `NLP Fix` button (or `N`) to auto-correct the abbreviations into a perfect sentence.
-- **Speak**: Press the `Speak` button (or `S`) to read the sentence out loud. The voice tone will match your facial expression!
-- **Clear & Backspace**: Use the UI buttons or `C` / `B` to correct mistakes.
+## 🎮 Controls
+| Key / Button | Action |
+|:---:|:---|
+| **Sign letters** | Hold hand in camera frame |
+| **Space** / `Spacebar` | Add space between words |
+| **✨ NLP** / `N` | Auto-correct abbreviations |
+| **🔊 Speak** / `S` | Read sentence in English |
+| **🔊 Translate** / `M` | Translate & speak in selected language |
+| **📋 Copy** | Copy sentence to clipboard |
+| **⌫ Back** / `B` | Delete last character |
+| **🗑 Clear** / `C` | Clear everything |
+| **🌐 Dropdown** | Select translation language |
+| `ESC` | Exit |
+
+## 📁 Project Structure
+```
+saaram/
+├── app_gui.py              # Main GUI application
+├── mediapipe_compat.py      # Compatibility shim for MediaPipe
+├── emotion_detector.py      # Face detection + emotion CNN
+├── nlp_module.py            # Spell correction for signed letters
+├── emotion_tts.py           # ElevenLabs TTS (emotion-aware)
+├── ml_translator.py         # Multi-language translation + TTS
+├── utils.py                 # Shared utilities (skeleton drawing, bbox)
+├── final_pred_full.py       # Standalone OpenCV version
+├── data_collection_final.py # Dataset capture tool
+├── requirements.txt         # Python dependencies
+├── cnn26_model.h5           # Sign language model (A-Z)
+├── emotion_model.h5         # Emotion model (FER2013)
+├── hand_landmarker.task     # MediaPipe hand model
+├── .env                     # API keys (not in git)
+├── .gitignore               # Git exclusion rules
+└── train/                   # Training scripts & datasets
+    ├── train_new_model.py   # Sign language CNN trainer
+    └── train_emotion_model.py # Emotion CNN trainer
+```
 
 ---
 *Developed for Mini Project Submission. Built with precision and accessibility in mind.*
+

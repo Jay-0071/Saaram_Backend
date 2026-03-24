@@ -1,0 +1,15 @@
+tensorflow>=2.13
+opencv-python>=4.8
+mediapipe>=0.10
+customtkinter>=5.2
+Pillow>=10.0
+pyspellchecker>=0.7
+elevenlabs>=1.0
+gTTS>=2.3
+deep-translator>=1.11
+pygame>=2.5
+python-dotenv>=1.0
+numpy>=1.24
+google-generativeai>=0.8
+fastapi>=0.100
+uvicorn>=0.23

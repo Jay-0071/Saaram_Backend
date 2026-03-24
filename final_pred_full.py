@@ -27,13 +27,11 @@ OFFSET = 15
 
 # No ISL_WORDS mapping - use raw letters for NLP sentence building
 
-try:
-    import mediapipe.python.solutions as mp_solutions
-    mp_hands = mp_solutions.hands
-    mp_drawing = mp_solutions.drawing_utils
-except ImportError:
-    mp_hands = mp.solutions.hands
-    mp_drawing = mp.solutions.drawing_utils
+import mediapipe_compat
+mp_hands = mediapipe_compat.hands
+mp_drawing = None  # drawing_utils not needed with this approach
+
+from utils import get_bbox, draw_hand_skeleton
 
 hands_detector = mp_hands.Hands(
     static_image_mode=False,
@@ -50,18 +48,6 @@ hands_detector_crop = mp_hands.Hands(
 )
 
 
-def get_bbox(landmarks, img_w, img_h):
-    x_min, y_min = img_w, img_h
-    x_max, y_max = 0, 0
-    for lm in landmarks:
-        x, y = int(lm.x * img_w), int(lm.y * img_h)
-        if x < x_min: x_min = x
-        if x > x_max: x_max = x
-        if y < y_min: y_min = y
-        if y > y_max: y_max = y
-    w = x_max - x_min
-    h = y_max - y_min
-    return x_min, y_min, w, h
     
 
 try:
@@ -131,41 +117,12 @@ while True:
                 if results_crop.multi_hand_landmarks:
                     hand_lms_crop = results_crop.multi_hand_landmarks[0]
                     
-                    
-                    white = np.ones((IMG_SIZE, IMG_SIZE, 3), np.uint8) * 255
-                    
-                    
                     os_x = ((IMG_SIZE - w) // 2) - 15
                     os_y = ((IMG_SIZE - h) // 2) - 15
                     
-                    
-                    pts = []
-                    for lm in hand_lms_crop.landmark:
-                        px, py = int(lm.x * w_crop), int(lm.y * h_crop)
-                        pts.append([px, py])
-                    
-                    
-                    custom_connections = [
-                        (0, 1), (1, 2), (2, 3), (3, 4),
-                        (5, 6), (6, 7), (7, 8),
-                        (9, 10), (10, 11), (11, 12),
-                        (13, 14), (14, 15), (15, 16),
-                        (17, 18), (18, 19), (19, 20),
-                        (5, 9), (9, 13), (13, 17),
-                        (0, 5), (0, 17)
-                    ]
-                    
-                    for p1, p2 in custom_connections:
-                        if p1 < len(pts) and p2 < len(pts):
-                            x1_l, y1_l = pts[p1][0] + os_x, pts[p1][1] + os_y
-                            x2_l, y2_l = pts[p2][0] + os_x, pts[p2][1] + os_y
-                            cv2.line(white, (x1_l, y1_l), (x2_l, y2_l), (0, 255, 0), 3)
-                        
-                    for i in range(21):
-                        if i < len(pts):
-                            cx, cy = pts[i][0] + os_x, pts[i][1] + os_y
-                            cv2.circle(white, (cx, cy), 2, (0, 0, 255), 1)
-                        
+                    white = draw_hand_skeleton(
+                        hand_lms_crop.landmark, w_crop, h_crop,
+                        canvas_size=IMG_SIZE, offset_x=os_x, offset_y=os_y)
                     
                     cv2.imshow("Skeleton", white)
                     

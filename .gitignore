@@ -64,14 +64,21 @@ ehthumbs.db
 Desktop.ini
 
 # Project specific
-# Large model files
-*.h5
+# Large model files (tracked via Git LFS)
+# *.h5
+# *.task
+*.tflite
 
 # Datasets
 atoz/
-train/
+Fer2013/
+train/dataset_new/
+
+# Temp audio files
+temp_*.mp3
 
 # Test images and logs
-*.jpg
-*.png
 *.log
+
+# Alt venv
+venv_39/
